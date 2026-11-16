@@ -158,8 +158,11 @@ const getSocketIdCliente = async (listIdCliente) => {
     // `;
 
     // return await ejecutarQuery(query);
-    const query = `SELECT socketid FROM cliente_socketid WHERE idcliente IN (${listIdCliente});`;
-    return await QueryServiceV1.ejecutarConsulta(query, [], 'SELECT', 'getSocketIdCliente');    
+    // listIdCliente llega del socket: 12, '12' o '12,15,20'. Solo ids enteros > 0 (antes iba pegado al SQL: inyeccion).
+    const ids = String(listIdCliente ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    if (ids.length === 0) return [];
+    const query = `SELECT socketid FROM cliente_socketid WHERE idcliente IN (?);`; // Sequelize expande el array: IN (12, 15)
+    return (await QueryServiceV1.ejecutarConsulta(query, [ids], 'SELECT', 'getSocketIdCliente')) || [];
 };
 module.exports.getSocketIdCliente = getSocketIdCliente;
 

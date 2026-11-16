@@ -1504,13 +1504,11 @@ module.exports.socketsOn = function(io){ // Success Web Response
 				const idc = Number(datosUbicacion.idcliente);
 				if (idc > 0) { io.to(`cliente_${idc}`).emit('repartidor-notifica-ubicacion', posicionCliente); }
 				const socketIdCliente = await apiPwa.getSocketIdCliente(datosUbicacion.idcliente);
-				try {
-					if ( socketIdCliente[0].socketid ) { // puede ser un pedido que el comercio llamo repartidor
-						logger.debug('repartidor-notifica-ubicacion ==> al cliente', socketIdCliente[0].socketid + '  -> '+ JSON.stringify(datosUbicacion));
-						io.to(socketIdCliente[0].socketid).emit('repartidor-notifica-ubicacion', posicionCliente);
-					}
+				// cliente sin socket guardado (cerro la app) es normal: no es error
+				if ( socketIdCliente?.[0]?.socketid ) { // puede ser un pedido que el comercio llamo repartidor
+					logger.debug('repartidor-notifica-ubicacion ==> al cliente', socketIdCliente[0].socketid + '  -> '+ JSON.stringify(datosUbicacion));
+					io.to(socketIdCliente[0].socketid).emit('repartidor-notifica-ubicacion', posicionCliente);
 				}
-				catch(err) {logger.error('cliente sin socket id',err)}
 			}			
 
 			// notifica a comercio

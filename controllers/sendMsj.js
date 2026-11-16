@@ -330,16 +330,13 @@ const sendPushNotificactionComercio = function (key_suscripcion_push, tipo_msj) 
 			logger.debug('mensaje enviado con exito')
 		)
         .catch(err => {
-           	logger.error("Error sending notification, reason: ", {
-				statusCode: err.statusCode,
-				body: err.body,
-				message: err.message,
-				stack: err.stack
-			});
-			
-			// Si es 404 o 410, la suscripción ya no es válida
+			// pino: primero el objeto, luego el mensaje (al reves el objeto se pierde)
+			const info = { statusCode: err.statusCode, body: err.body, message: err.message };
+			// 404/410: la suscripcion ya no existe (desinstalo / quito permisos). Es normal, no error.
 			if (err.statusCode === 404 || err.statusCode === 410) {
-				logger.warn('Suscripción push inválida o expirada. Se debe limpiar de la BD.');
+				logger.warn(info, 'Suscripción push inválida o expirada. Se debe limpiar de la BD.');
+			} else {
+				logger.error(info, 'Error sending notification');
 			}
            	// res.sendStatus(500);
         });

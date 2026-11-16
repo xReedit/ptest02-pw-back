@@ -698,8 +698,9 @@ const getLaCuentaFromPedidoTotales = async function (req, res) {
 	// const read_query = `call procedure_pwa_cuenta_cliente_totales('', '', ${idpedido});`;	
     // return await emitirRespuestaSP_RES(read_query, res); 
 
-    const query = `CALL procedure_pwa_cuenta_cliente_totales(?, ?, ?);`;
-    const rows = await QueryServiceV1.ejecutarProcedimiento(query, [idpedido], 'getLaCuentaFromPedidoTotales');
+    // el SP recibe (xidcliente, _idSede, xidpedido, _numMesa); con idpedido solo usa xidpedido
+    const query = `CALL procedure_pwa_cuenta_cliente_totales(?, ?, ?, ?);`;
+    const rows = await QueryServiceV1.ejecutarProcedimiento(query, ['', '', idpedido, 0], 'getLaCuentaFromPedidoTotales');
     return ReS(res, {data: rows || [] });
 }
 module.exports.getLaCuentaFromPedidoTotales = getLaCuentaFromPedidoTotales;

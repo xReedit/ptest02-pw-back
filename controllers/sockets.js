@@ -778,7 +778,7 @@ module.exports.socketsOn = function(io){ // Success Web Response
 						const rptPedidoHolding = await apiHoldingServices.proccessSavePedidoHolding(dataSend, io);
 
 						// Confirmar reservas de stock (descuenta stock real) - fire-and-forget
-						if (dataSend.dataPedido.p_body) {
+						if (dataSend.dataPedido.p_body && rptPedidoHolding?.[0]?.idpedido) { // solo si se guardo
 							handleStock.confirmarStockPedido(
 								dataSend.dataPedido.p_body,
 								dataCliente.idsede,
@@ -795,7 +795,7 @@ module.exports.socketsOn = function(io){ // Success Web Response
 						const rptPedidoSave = await apiHoldingServices.savePedidosAgrupados([dataSend], dataSend.dataPedido.p_subtotales, io, _savePedidoAndPago);
 
 						// Confirmar reservas de stock (descuenta stock real) - fire-and-forget
-						if (dataSend.dataPedido.p_body) {
+						if (dataSend.dataPedido.p_body && rptPedidoSave?.[0]?.idpedido) { // solo si se guardo
 							handleStock.confirmarStockPedido(
 								dataSend.dataPedido.p_body,
 								dataCliente.idsede,
@@ -817,7 +817,7 @@ module.exports.socketsOn = function(io){ // Success Web Response
 			responder(rpt);
 
 			// holding y pago-mozo terminan aqui; una repeticion solo responde, no vuelve a notificar/imprimir
-			if ( isHolding || _savePedidoAndPago || repetida || rpt === false ) {
+			if ( isHolding || _savePedidoAndPago || repetida || !rpt?.[0]?.idpedido ) { // sin idpedido = no se guardo (false / null / [])
 				return;
 			}
 

@@ -12,6 +12,7 @@ const { sequelize, QueryTypes } = require('../config/database');
 const QueryServiceV1 = require('../service/query.service.v1');
 const tokenClienteService = require('../service/token.cliente');
 const reglaImpresoraArea = require('../service/regla-impresora-area.service');
+const { serializarPedido } = require('../utilitarios/jsonPedido');
 
 let mysql_clean = function (string) {
         return sequelize.getQueryInterface().escape(string);
@@ -460,30 +461,7 @@ const setNuevoPedido = async (dataCliente, dataPedido) => {
 
     // impresión por área de mesas: cambia la impresora según el área de la mesa (nunca lanza)
     await reglaImpresoraArea.aplicarReglaPayload(idsede, dataPedido);
-
-
-
-
-    // Enfoque simplificado para sanitizar JSON
-    // 1. Primero limpiamos el objeto para eliminar caracteres problemáticos
-    const cleanObject = JSON.parse(JSON.stringify(dataPedido, (key, value) => {
-        // Si es un string, limpiamos caracteres problemáticos
-        if (typeof value === 'string') {
-            return value
-                .replace(/[\u0000-\u001F]/g, '') // Eliminar caracteres de control
-                .replace(/[\u007F-\u009F]/g, '') // Eliminar caracteres de control adicionales
-                .replace(/[\u200B-\u200D\uFEFF]/g, '') // Eliminar caracteres de ancho cero
-                .replace(/\n/g, ' ') // Reemplazar saltos de línea por espacios
-                .replace(/\r/g, ' ') // Reemplazar retornos de carro por espacios
-                .replace(/\t/g, ' ') // Reemplazar tabulaciones por espacios
-                .replace(/\f/g, ' '); // Reemplazar form feeds por espacios
-        }
-        return value;
-    }));
-    
-    // 2. Convertir a JSON y escapar comillas simples para SQL
-    let _json = JSON.stringify(cleanObject).replace(/'/g, "\\'"); // Escape single quotes
-// Ya no necesitamos estos reemplazos adicionales
+    const _json = serializarPedido(dataPedido);
 
 
 
@@ -500,15 +478,18 @@ const setNuevoPedido = async (dataCliente, dataPedido) => {
         
         // Confirmar reservas de stock (descuenta stock real) - fire-and-forget
         const pBody = dataPedido?.dataPedido?.p_body;
-        if (pBody) {
-            const idpedido = result?.[0]?.idpedido || null;
+        // solo si el pedido se guardo: si el SP fallo, descontar stock real seria descontar un pedido inexistente
+        const idpedido = result?.[0]?.idpedido || null;
+        if (pBody && idpedido) {
             handleStock.confirmarStockPedido(pBody, idsede, { idpedido, idusuario })
                 .catch(err => logger.error({ error: err.message, idsede, idpedido }, '❌ Error confirmando reservas de stock en setNuevoPedido'));
         }
 
         return result;
     } catch (error) {
-        return ReE(res, error);
+        // aqui no hay res (llamada desde socket/holding): null = no se guardo
+        logger.error({ error: error.message, idsede }, '❌ [setNuevoPedido] Error guardando pedido');
+        return null;
     }
 };
 module.exports.setNuevoPedido = setNuevoPedido;
@@ -553,26 +534,7 @@ const setNuevoPedido2 = async (req, res) => {
 
     // impresión por área de mesas: cambia la impresora según el área de la mesa (nunca lanza)
     await reglaImpresoraArea.aplicarReglaPayload(idsede, dataPedido);
-    
-    // Enfoque simplificado para sanitizar JSON
-    // 1. Primero limpiamos el objeto para eliminar caracteres problemáticos
-    const cleanObject = JSON.parse(JSON.stringify(dataPedido, (key, value) => {
-        // Si es un string, limpiamos caracteres problemáticos
-        if (typeof value === 'string') {
-            return value
-                .replace(/[\u0000-\u001F]/g, '') // Eliminar caracteres de control
-                .replace(/[\u007F-\u009F]/g, '') // Eliminar caracteres de control adicionales
-                .replace(/[\u200B-\u200D\uFEFF]/g, '') // Eliminar caracteres de ancho cero
-                .replace(/\n/g, ' ') // Reemplazar saltos de línea por espacios
-                .replace(/\r/g, ' ') // Reemplazar retornos de carro por espacios
-                .replace(/\t/g, ' ') // Reemplazar tabulaciones por espacios
-                .replace(/\f/g, ' '); // Reemplazar form feeds por espacios
-        }
-        return value;
-    }));
-    
-    // 2. Convertir a JSON y escapar comillas simples para SQL
-    const _json = JSON.stringify(cleanObject).replace(/'/g, "\\'");
+    const _json = serializarPedido(dataPedido);
     
     // const logquery = `CALL procedure_pwa_pedido_guardar(${idorg}, ${idsede}, ${idusuario},'${_json}')`;
     const query = `CALL procedure_pwa_pedido_guardar(?, ?, ?, ?)`;
@@ -585,8 +547,9 @@ const setNuevoPedido2 = async (req, res) => {
         
         // Confirmar reservas de stock (descuenta stock real) - fire-and-forget
         const pBody = dataPedido?.dataPedido?.p_body || dataPedido?.p_body;
-        if (pBody) {
-            const idpedido = result?.[0]?.idpedido || null;
+        // solo si el pedido se guardo: si el SP fallo, descontar stock real seria descontar un pedido inexistente
+        const idpedido = result?.[0]?.idpedido || null;
+        if (pBody && idpedido) {
             handleStock.confirmarStockPedido(pBody, idsede, { idpedido, idusuario })
                 .catch(err => logger.error({ error: err.message, idsede, idpedido }, '❌ Error confirmando reservas de stock en setNuevoPedido2'));
         }

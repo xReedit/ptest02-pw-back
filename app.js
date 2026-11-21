@@ -45,6 +45,9 @@ app.use('/v3/holding', routesHolding);
 // Pedido por confirmar (carta QR, sede unica). Plan: restobar/plan/PEDIDO-POR-CONFIRMAR-PLAN.md
 app.use('/v3/pedido-por-confirmar', require('./routes/routesPedidoPorConfirmar'));
 
+// Panel web: ¿la sede tiene servidor de impresion conectado al socket? (nuevo / anterior)
+app.use('/v3/print-server', require('./routes/routesPrintServer'));
+
 // Canal de salida del chatbot (chatbot-go no puede iniciar conversación por su
 // cuenta; nos pide que emitamos por el socket del gateway de WhatsApp).
 var routesChatbot = require('./routes/routesChatbot');

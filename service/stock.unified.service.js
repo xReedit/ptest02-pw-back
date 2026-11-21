@@ -591,13 +591,15 @@ class StockUnifiedService {
         // CASO 1: Si es SP (tiene receta), actualizar porciones de la receta
         if (item.isporcion === 'SP') {
             // Actualizar porciones de la receta
+            // Venta con stock insuficiente: antes el WHERE (stock + delta >= 0) saltaba la fila y NO descontaba nada
+            // (quedaban 0.01 botellas para siempre). Ahora GREATEST(LEAST(stock, 0), stock + delta): la venta baja hasta 0,
+            // la devolucion suma normal, y un stock que ya era negativo por otra causa no se hunde mas.
             await sequelize.query(`
                 UPDATE porcion AS p
                 LEFT JOIN item_ingrediente AS ii USING (idporcion)
-                SET p.stock = ROUND(p.stock + (:cantidad * ii.cantidad), 2)
+                SET p.stock = GREATEST(LEAST(p.stock, 0), ROUND(p.stock + (:cantidad * ii.cantidad), 2))
                 WHERE ii.iditem = :iditem
                     AND ii.estado = 0
-                    AND (p.stock + (:cantidad * ii.cantidad) >= 0)
             `, {
                 replacements: { cantidad: cantidadAjuste, iditem: _iditem },
                 type: QueryTypes.UPDATE,
@@ -608,10 +610,9 @@ class StockUnifiedService {
             await sequelize.query(`
                 UPDATE producto_stock AS ps
                 LEFT JOIN item_ingrediente AS ii USING (idproducto_stock)
-                SET ps.stock = ps.stock + (:cantidad * ii.cantidad)
+                SET ps.stock = GREATEST(LEAST(ps.stock, 0), ps.stock + (:cantidad * ii.cantidad))
                 WHERE ii.iditem = :iditem
                     AND ii.estado = 0
-                    AND (ps.stock + (:cantidad * ii.cantidad) >= 0)
             `, {
                 replacements: { cantidad: cantidadAjuste, iditem: _iditem },
                 type: QueryTypes.UPDATE,

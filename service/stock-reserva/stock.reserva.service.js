@@ -423,11 +423,17 @@ class StockReservaService {
             return null;
         }
 
+        // Combos (spec 5.3): las opciones plato no mandan el stock del combo. Las partes fijas plato
+        // sí, salvo que el combo tenga su propio número en carta. Items sin plato: lista intacta.
+        const propios = componentes.filter(c => !c.plato);
+        const fijas = componentes.filter(c => c.parteFija);
+        const lista = fijas.length && !propios.some(c => c.tipo === 'carta_lista') ? fijas : propios;
+
         // PRIMERO: Buscar carta_lista (items con cantidad numérica)
         // Cuando el item tiene carta_lista, ese es el stock principal a mostrar
-        const carta = componentes.find(c => c.tipo === 'carta_lista');
+        const carta = lista.find(c => c.tipo === 'carta_lista');
         if (carta) {
-            const stock = await ReservaRepository.getStockDisponible('carta_lista', carta.id, idsede, 1);
+            const stock = await ReservaRepository.getStockDisponible('carta_lista', carta.id, idsede, carta.cantidadReceta || 1);
             logger.debug({
                 tipo: 'carta_lista',
                 id: carta.id,
@@ -437,7 +443,7 @@ class StockReservaService {
         }
 
         // Buscar primera porción (para items SP o ND)
-        const porcion = componentes.find(c => c.tipo === 'porcion');
+        const porcion = lista.find(c => c.tipo === 'porcion');
         if (porcion) {
             const cantidadReceta = porcion.cantidadReceta || 1;
             const stock = await ReservaRepository.getStockDisponible('porcion', porcion.id, idsede, cantidadReceta);
@@ -451,7 +457,7 @@ class StockReservaService {
         }
 
         // Buscar primer producto
-        const producto = componentes.find(c => c.tipo === 'producto');
+        const producto = lista.find(c => c.tipo === 'producto');
         if (producto) {
             const cantidadReceta = producto.cantidadReceta || 1;
             const stock = await ReservaRepository.getStockDisponible('producto', producto.id, idsede, cantidadReceta);
@@ -465,7 +471,7 @@ class StockReservaService {
         }
 
         // Buscar producto_almacen
-        const almacen = componentes.find(c => c.tipo === 'producto_almacen');
+        const almacen = lista.find(c => c.tipo === 'producto_almacen');
         if (almacen) {
             const cantidadReceta = almacen.cantidadReceta || 1;
             const stock = await ReservaRepository.getStockDisponible('producto_almacen', almacen.id, idsede, cantidadReceta);

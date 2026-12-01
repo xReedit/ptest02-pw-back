@@ -218,8 +218,9 @@ class RecetaService {
         const platos = ctx.platos || await this.obtenerPlatosReceta(itemInfo);
         for (const parte of platos) {
             const comps = await abrirPlato(parte.iditem_ref, itemInfo.cantidad * parte.cantidad);
-            // cantidadReceta por unidad del combo (stock vendible = disponible / cantidadReceta)
-            componentes.push(...comps.map(c => ({ ...c, cantidadReceta: c.cantidadReceta * parte.cantidad })));
+            // cantidadReceta por unidad del combo (stock vendible = disponible / cantidadReceta).
+            // parteFija: _getStockDisponiblePrincipal la distingue de una opción plato.
+            componentes.push(...comps.map(c => ({ ...c, cantidadReceta: c.cantidadReceta * parte.cantidad, parteFija: true })));
         }
 
         return componentes;

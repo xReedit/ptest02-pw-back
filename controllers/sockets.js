@@ -620,13 +620,14 @@ module.exports.socketsOn = function(io){ // Success Web Response
 				}
 
 				io.to(chanelConect).emit('itemModificado', item); 
-				io.to(chanelConect).emit('itemModificado-pwa', rpt); // para no modificar en web
+				// apps: sin opciones plato (su clave "00" pisaria opciones Libre de otros platos); POS: completo
+				io.to(chanelConect).emit('itemModificado-pwa', ComboSocket.sinOpcionesPlato(rpt)); // para no modificar en web
 				// combos/platos relacionados; el monitor hace SET del stock real tambien en sedes con reservas
 				ComboSocket.emitirStockCombos(dataCliente.idsede, ComboSocket.platosDeItems([item]));
 			} else {
 				io.to(chanelConect).emit('itemModificado', item);
-				io.to(chanelConect).emit('itemModificado-pwa', item);
-			}			
+				io.to(chanelConect).emit('itemModificado-pwa', ComboSocket.sinOpcionesPlato(item));
+			}
 			
 			// envia la cantidad a todos incluyendo al emisor, para actualizar en objCarta
 			// io.emit('itemModificado', item);
@@ -723,7 +724,9 @@ module.exports.socketsOn = function(io){ // Success Web Response
 
 					// socket.broadcast.emit('itemResetCant', item);
 					io.to(chanelConect).emit('itemResetCant', item);
-					io.to(chanelConect).emit('itemResetCant-pwa', rpt);
+					// con listItemPorcion las apps pasan por setCantidadItemModificadoPwa (clave "00"): sin opciones plato.
+					// sin ella REEMPLAZAN _itemInCarta.subitems por res.subitems: va completo o el combo perderia la opcion.
+					io.to(chanelConect).emit('itemResetCant-pwa', rpt.listItemPorcion != null ? ComboSocket.sinOpcionesPlato(rpt) : rpt);
 					// combos/platos relacionados (pisa el 'ND' propio del combo). Con reservas el reset solo
 					// libera reservas: el stock real no cambio, no se emite.
 					ComboSocket.emitirStockCombos(dataCliente.idsede, ComboSocket.platosDeItems([item]), { soloSinReservas: true });

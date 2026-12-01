@@ -80,6 +80,32 @@ class ComboSocket {
         }
     }
 
+    /**
+     * Copia del payload de un evento '-pwa' sin las opciones que son plato de carta (iditem_ref > 0).
+     * Las apps Angular (setCantidadItemModificadoPwa) copian la cantidad de cada opción emitida a todas las
+     * opciones de otros platos con la misma clave idproducto+idporcion; la opción plato tiene ids en 0
+     * (clave "00", la misma de las opciones Libre/Subreceta) y les pisaría el contador con el stock del plato.
+     * Sin la opción plato, la app se comporta como con un plato que no la tiene. No muta `payload`: el POS
+     * (evento sin '-pwa') sigue recibiendo el ítem completo. Acepta { item, listSubItems } o el ítem suelto.
+     */
+    static sinOpcionesPlato(payload) {
+        if (!payload || typeof payload !== 'object') return payload;
+        const esPlato = (o) => Number(o && o.iditem_ref) > 0;
+        const filtrarItem = (item) => {
+            if (!item || !Array.isArray(item.subitems)) return item;
+            return {
+                ...item,
+                subitems: item.subitems.map(g => (g && Array.isArray(g.opciones))
+                    ? { ...g, opciones: g.opciones.filter(o => !esPlato(o)) }
+                    : g)
+            };
+        };
+        if (!('item' in payload)) return filtrarItem(payload);
+        const copia = { ...payload, item: filtrarItem(payload.item) };
+        if (Array.isArray(payload.listSubItems)) copia.listSubItems = payload.listSubItems.filter(o => !esPlato(o));
+        return copia;
+    }
+
     /** iditem de cada ítem (iditem2 si vino idcarta_lista, como plato.directo) + iditem_ref de sus opciones. */
     static platosDeItems(items) {
         const ids = [];

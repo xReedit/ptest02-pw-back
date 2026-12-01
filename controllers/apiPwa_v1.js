@@ -1947,8 +1947,9 @@ async function processAndEmitItem(item, chanelConect, io, idsede, notificar = tr
 
             // console.log('rpt =>>>>', rpt);
             if ( notificar ) {
-                io.to(chanelConect).emit('itemModificado-pwa', rpt);
-                io.to(chanelConect).emit('itemModificado', item); 
+                // apps: sin opciones plato (su clave "00" pisaria opciones Libre de otros platos); POS: completo
+                io.to(chanelConect).emit('itemModificado-pwa', ComboSocket.sinOpcionesPlato(rpt));
+                io.to(chanelConect).emit('itemModificado', item);
                 // combos que usan este plato (o los platos de este combo): DESPUES de la emision propia,
                 // para que el stock calculado pise el 'ND' de la fila propia del combo. Sin await.
                 // Sede con reservas: aqui solo se reservo (stock real igual); emite confirmarStockPedido.
@@ -1957,9 +1958,9 @@ async function processAndEmitItem(item, chanelConect, io, idsede, notificar = tr
         } else {
             if ( notificar ) {                	
                 io.to(chanelConect).emit('itemModificado', item);
-                io.to(chanelConect).emit('itemModificado-pwa', item);
+                io.to(chanelConect).emit('itemModificado-pwa', ComboSocket.sinOpcionesPlato(item));
             }
-        }   
+        }
     } catch (_error) {
         logger.error({ error: _error }, 'Error en procesamiento de item desde pwa');
         

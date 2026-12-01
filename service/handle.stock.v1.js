@@ -17,6 +17,9 @@ const { StockReservaService, sedeUsaReservas } = require('./stock-reserva');
 // Historial de movimientos de productos de almacen (trazabilidad)
 const { registrarMovimientoProducto } = require('./producto.movements.service');
 
+// Combos: plato de carta como parte fija u opcion (spec combos 5.2)
+const PlatoDirecto = require('./combo/plato.directo');
+
 // Ya NO hay toggle global. La verificación es SOLO por sede (campo use_reservas_stock en tabla sede)
 // sedeUsaReservas(idsede) consulta la BD (con caché) para determinar si la sede usa reservas
 
@@ -68,7 +71,8 @@ const checkExistSubItemsWithCantidad = (item) => {
 
         // Verificar si el subitem tiene cantidad y está relacionado con un producto o porción
         const hasQuantity = subitem.cantidad !== 'ND' && subitem.cantidad !== undefined && subitem.cantidad !== null;
-        const hasProductRelation = subitem.idproducto || subitem.idporcion;
+        // iditem_ref: opcion que es un plato de carta (combo), su stock es el del plato
+        const hasProductRelation = subitem.idproducto || subitem.idporcion || subitem.iditem_ref;
 
         // Debe tener cantidad o estar relacionado con un producto o porción
         const isValid = hasQuantity || hasProductRelation;
@@ -329,7 +333,7 @@ const buildAllItemsFromSelectedArray = (subitemGroup, sanitizedItem) => {
 /**
  * Procesa subitems según su fuente (view o selected_array)
  */
-const processSubitems = async (sanitizedItem, item) => {
+const processSubitems = async (sanitizedItem, item, idsede) => {
     const _existSubItemsWithCantidad = sanitizedItem.isExistSubItemsWithCantidad || checkExistSubItemsWithCantidad(sanitizedItem);
     
     if (!_existSubItemsWithCantidad) {
@@ -358,6 +362,10 @@ const processSubitems = async (sanitizedItem, item) => {
     
     try {
         const results = [];
+        // opciones que son un plato de carta (combo): se abren al final en una sola transaccion.
+        // El monitor (SET directo) no las toca: su item_subitem es ND y el stock es el del plato.
+        const platos = [];
+        const abrirPlatos = sanitizedItem.from_monitor !== true;
         
         for (const subitemGroup of subitemsSource) {
             if (!subitemGroup) continue;
@@ -384,6 +392,13 @@ const processSubitems = async (sanitizedItem, item) => {
                     for (const subitem of opcionesArray) {                        
                         if (!subitem) continue;
                         
+                        // Opcion plato: grupo × contador de la opcion × descuenta (spec 5.2, igual que reservas)
+                        if (subitem.iditem_ref > 0) {
+                            const cant = cantSelected * (Math.abs(parseFloat(subitem.cantidad_selected)) || 1);
+                            if (abrirPlatos) platos.push({ iditemRef: subitem.iditem_ref, delta: PlatoDirecto.deltaDe(buildAllItemsFromSubitemsView(subitem, sanitizedItem, cant)) });
+                            continue;
+                        }
+
                         // Solo procesar opciones que tienen producto, porcion o subreceta
                         const tieneStock = subitem.idproducto || subitem.idporcion || subitem.idsubreceta;
                         if (!tieneStock) {
@@ -419,11 +434,18 @@ const processSubitems = async (sanitizedItem, item) => {
             } else {
                 // Procesar subitems_selected_array (estructura original)
                 const allItems = buildAllItemsFromSelectedArray(subitemGroup, sanitizedItem);
+                if (subitemGroup.iditem_ref > 0) {
+                    if (abrirPlatos) platos.push({ iditemRef: subitemGroup.iditem_ref, delta: PlatoDirecto.deltaDe(allItems) });
+                    continue;
+                }
                 // console.log('allItems construido desde subitems_selected_array:', allItems);
                 
                 const result = await retryOperation(() => ItemService.processAllItemSubitemSeleted(allItems));
                 results.push(result);
             }
+        }
+        if (platos.length) {
+            await retryOperation(() => PlatoDirecto.aplicarPlatos(sanitizedItem, platos, idsede));
         }
         return results;
     } catch (error) {
@@ -557,7 +579,7 @@ const updateStock = async (op, item, idsede) => {
                 return await processAlmacenItem(op, sanitizedItem);
             }
 
-            await processSubitems(sanitizedItem, item);        
+            await processSubitems(sanitizedItem, item, idsede);        
 
             if (sanitizedItem.isporcion === 'SP') {
                 return await processItemPorcion(sanitizedItem, op);
@@ -601,7 +623,11 @@ const updateStock = async (op, item, idsede) => {
         }
         
         // Procesar subitems si existen (modo directo)
-        await processSubitems(sanitizedItem, item);
+        await processSubitems(sanitizedItem, item, idsede);
+
+        // Combos: partes fijas tipo plato, siempre (SP, ND o numerico). Antes del item principal,
+        // como los subitems: si fallan, el item no se descuenta y stockError no miente.
+        await retryOperation(() => PlatoDirecto.aplicarPartesFijas(sanitizedItem, idsede));
 
         // Procesar item principal según su tipo
         const tipo = sanitizedItem.isporcion === 'SP' ? 'PORCION' : 'REGULAR';

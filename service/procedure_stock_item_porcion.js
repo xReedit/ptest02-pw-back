@@ -279,6 +279,28 @@ async function updateStockItemPorcion(item, transaction = null) {
             transaction
         });
 
+        // Combos con plato de carta (viene_de '4'): esa parte no tiene porcion ni producto, asi que un combo
+        // SP solo con platos sale con cantidad NULL (el POS y las apps recibian cantidad null).
+        // Solo las filas NULL se completan con fn_stock_combo (NULL si no es combo: quedan igual).
+        const filasSinCantidad = listItemsPorcion.filter(f => f.cantidad === null);
+        if (filasSinCantidad.length) {
+            const stocksCombo = await sequelize.query(`
+                SELECT cl.idcarta_lista, fn_stock_combo(cl.iditem, cl.idcarta) AS cantidad
+                FROM carta_lista cl
+                WHERE cl.idcarta_lista IN (:ids)
+            `, {
+                replacements: { ids: filasSinCantidad.map(f => f.idcarta_lista) },
+                type: QueryTypes.SELECT,
+                transaction
+            });
+            for (const s of stocksCombo) {
+                if (s.cantidad === null) continue;
+                filasSinCantidad
+                    .filter(f => String(f.idcarta_lista) === String(s.idcarta_lista))
+                    .forEach(f => { f.cantidad = s.cantidad; });
+            }
+        }
+
         const executionTime = Date.now() - startTime;
         
         logger.debug({

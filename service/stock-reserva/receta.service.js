@@ -9,6 +9,7 @@
 
 const logger = require('../../utilitarios/logger');
 const ReservaRepository = require('./reserva.repository');
+const PlatoExpander = require('../combo/plato.expander');
 
 // Lazy load de StockPorcionService para evitar dependencias circulares
 let StockPorcionService = null;
@@ -57,13 +58,31 @@ class RecetaService {
     }
 
     /**
+     * Partes fijas tipo plato de carta (combos, item_ingrediente viene_de='4').
+     * Almacén no tiene receta de carta: su iditem no es un item de carta.
+     * @returns {Promise<Array<{iditem_ref:number, cantidad:number}>>}
+     */
+    static async obtenerPlatosReceta(itemInfo) {
+        if (itemInfo.esAlmacen) return [];
+        return PlatoExpander.obtenerPlatosReceta(itemInfo.iditem);
+    }
+
+    /**
      * Expande un item a sus componentes de stock (receta + subitems)
      * @param {Object} itemInfo - Información analizada del item
      * @param {Array} subitems - Subitems extraídos
+     * @param {Object} [ctx] - {platos}: partes plato ya consultadas (evita repetir la consulta)
      * @returns {Promise<Array>} Lista de {tipo, id, cantidad, descripcion}
      */
-    static async expandirAComponentes(itemInfo, subitems) {
+    static async expandirAComponentes(itemInfo, subitems, ctx = {}) {
         const componentes = [];
+
+        // Combos: el idcarta del combo se resuelve una sola vez y solo si hay un plato que abrir
+        let idcarta;
+        const abrirPlato = async (iditemRef, cantidad) => {
+            if (idcarta === undefined) idcarta = await PlatoExpander.obtenerIdcarta(itemInfo.idcarta_lista);
+            return PlatoExpander.expandirPlato({ iditemRef, idcarta, cantidad });
+        };
 
         // 1. Si es SP → expandir receta
         if (itemInfo.isSP) {
@@ -124,6 +143,11 @@ class RecetaService {
                     cantidadReceta: cantidadRecetaSubitem,
                     descripcion: subitem.des
                 });
+            }
+
+            // Opción que es un plato de carta (combo): misma cantidad que una opción porción
+            if (subitem.iditem_ref > 0) {
+                componentes.push(...await abrirPlato(subitem.iditem_ref, cantidadSubitem));
             }
 
             // Expandir subreceta
@@ -187,6 +211,15 @@ class RecetaService {
                 cantidadReceta: 1,
                 descripcion: ''
             });
+        }
+
+        // 5. Partes fijas tipo plato (combo): se abren SIEMPRE, sea el combo SP, ND o numérico.
+        // Van al final para no cambiar el componente principal de stock de los combos numéricos.
+        const platos = ctx.platos || await this.obtenerPlatosReceta(itemInfo);
+        for (const parte of platos) {
+            const comps = await abrirPlato(parte.iditem_ref, itemInfo.cantidad * parte.cantidad);
+            // cantidadReceta por unidad del combo (stock vendible = disponible / cantidadReceta)
+            componentes.push(...comps.map(c => ({ ...c, cantidadReceta: c.cantidadReceta * parte.cantidad })));
         }
 
         return componentes;

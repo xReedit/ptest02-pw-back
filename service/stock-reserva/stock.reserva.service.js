@@ -77,8 +77,9 @@ class StockReservaService {
                 cantidad: itemInfo.cantidad
             }, '📦 [StockReserva] Analizando item para reserva');
 
-            // Si es ND pero no tiene subitems seleccionados, pasar de frente
-            if (itemInfo.isND && !itemInfo.tieneSubitemsSeleccionados) {
+            // Si es ND pero no tiene subitems seleccionados ni partes plato (combo), pasar de frente
+            const platos = await RecetaService.obtenerPlatosReceta(itemInfo);
+            if (itemInfo.isND && !itemInfo.tieneSubitemsSeleccionados && !platos.length) {
                 logger.debug({ iditem: itemInfo.iditem }, '⏭️ [StockReserva] Item ND sin subitems seleccionados, pasando de frente');
                 return {
                     success: true,
@@ -90,7 +91,7 @@ class StockReservaService {
             }
 
             // Expandir a componentes de stock
-            const componentes = await RecetaService.expandirAComponentes(itemInfo, subitems);
+            const componentes = await RecetaService.expandirAComponentes(itemInfo, subitems, { platos });
 
             // Reservar cada componente
             for (const comp of componentes) {
@@ -139,13 +140,14 @@ class StockReservaService {
             const itemInfo = await ItemAnalyzer.analizarConBD(item, ReservaRepository);
             const subitems = ItemAnalyzer.extraerSubitems(item);
 
-            // Si es ND pero no tiene subitems seleccionados, pasar de frente
-            if (itemInfo.isND && !itemInfo.tieneSubitemsSeleccionados) {
+            // Si es ND pero no tiene subitems seleccionados ni partes plato (combo), pasar de frente
+            const platos = await RecetaService.obtenerPlatosReceta(itemInfo);
+            if (itemInfo.isND && !itemInfo.tieneSubitemsSeleccionados && !platos.length) {
                 return { success: true, operaciones: [], cantidad: 'ND', listItemsPorcion: '[]', listSubItems: [] };
             }
 
             // Expandir a componentes
-            const componentes = await RecetaService.expandirAComponentes(itemInfo, subitems);
+            const componentes = await RecetaService.expandirAComponentes(itemInfo, subitems, { platos });
 
             // Liberar cada componente
             for (const comp of componentes) {
@@ -214,15 +216,16 @@ class StockReservaService {
             const itemInfo = await ItemAnalyzer.analizarConBD(itemModificado, ReservaRepository);
             itemInfo.cantidad = cantidad;
 
-            // Si es ND pero no tiene subitems seleccionados, pasar de frente
-            if (itemInfo.isND && !itemInfo.tieneSubitemsSeleccionados) {
+            // Si es ND pero no tiene subitems seleccionados ni partes plato (combo), pasar de frente
+            const platos = await RecetaService.obtenerPlatosReceta(itemInfo);
+            if (itemInfo.isND && !itemInfo.tieneSubitemsSeleccionados && !platos.length) {
                 return { success: true, operaciones: [], cantidad: 'ND', listItemsPorcion: '[]', listSubItems: [] };
             }
 
             // FIX 3.2: confirmar/resetear deben leer TODOS los grupos elegidos (subitems_view),
             // no solo el ultimo (subitems_selected). Ver test/FIX-STOCK-SUBITEMS-SELECCIONABLES.md
             const subitems = ItemAnalyzer.extraerSubitemsCompletos(item);
-            const componentes = await RecetaService.expandirAComponentes(itemInfo, subitems);
+            const componentes = await RecetaService.expandirAComponentes(itemInfo, subitems, { platos });
 
             if (!componentes || componentes.length === 0) {
                 return this._respuestaVacia(item);

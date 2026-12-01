@@ -132,7 +132,7 @@ class ItemAnalyzer {
             const arr = Array.isArray(item.subitems_selected) 
                 ? item.subitems_selected 
                 : Object.values(item.subitems_selected);
-            if (arr.some(s => s && (s.idporcion || s.idproducto || s.idsubreceta))) {
+            if (arr.some(s => this.tieneVinculo(s))) {
                 return true;
             }
         }
@@ -142,7 +142,7 @@ class ItemAnalyzer {
             for (const grupo of item.subitems_view) {
                 const opciones = grupo.subitems || grupo.opciones || [];
                 // if (opciones.some(o => o && o.selected && (o.idporcion || o.idproducto || o.idsubreceta))) {
-                if (opciones.some(o => o && (o.idporcion || o.idproducto || o.idsubreceta))) {
+                if (opciones.some(o => this.tieneVinculo(o))) {
                     return true;
                 }
             }
@@ -150,7 +150,7 @@ class ItemAnalyzer {
 
         // Fuente 3: subitems_selected_array
         if (item.subitems_selected_array && Array.isArray(item.subitems_selected_array)) {
-            if (item.subitems_selected_array.some(s => s && (s.idporcion || s.idproducto || s.idsubreceta))) {
+            if (item.subitems_selected_array.some(s => this.tieneVinculo(s))) {
                 return true;
             }
         }
@@ -179,7 +179,7 @@ class ItemAnalyzer {
                 : Object.values(item.subitems_selected);
             
             for (const s of arr) {
-                if (s && this._tieneStock(s)) {
+                if (this.tieneVinculo(s)) {
                     subitems.push(this._normalizarSubitem(s));
                     foundInSelected = true;
                 }
@@ -189,7 +189,7 @@ class ItemAnalyzer {
         // Fuente 2 (FALLBACK): subitems_selected_array - SOLO si no se encontró en subitems_selected
         if (!foundInSelected && item.subitems_selected_array && Array.isArray(item.subitems_selected_array)) {
             for (const s of item.subitems_selected_array) {
-                if (s && this._tieneStock(s)) {
+                if (this.tieneVinculo(s)) {
                     subitems.push(this._normalizarSubitem(s));
                 }
             }
@@ -201,7 +201,7 @@ class ItemAnalyzer {
             for (const grupo of item.subitems_view) {
                 const opciones = grupo.subitems || grupo.opciones || [];
                 for (const o of opciones) {
-                    if (o && o.selected && this._tieneStock(o)) {
+                    if (o && o.selected && this.tieneVinculo(o)) {
                         subitems.push(this._normalizarSubitem(o, grupo.cantidad_seleccionada));
                     }
                 }
@@ -234,13 +234,14 @@ class ItemAnalyzer {
                 if (!grupo || !Array.isArray(grupo.subitems)) continue;
                 const cantGrupo = Math.abs(parseFloat(grupo.cantidad_seleccionada)) || 1;
                 for (const o of grupo.subitems) {
-                    if (!o || !this._tieneStock(o)) continue;
+                    if (!this.tieneVinculo(o)) continue;
                     const cantOpcion = Math.abs(parseFloat(o.cantidad_selected)) || 1;
                     const descuenta = parseFloat(o.descuenta) || 1;
                     subitems.push({
                         idporcion: o.idporcion || 0,
                         idproducto: o.idproducto || 0,
                         idsubreceta: o.idsubreceta || 0,
+                        iditem_ref: o.iditem_ref || 0,
                         cantidad_selected: cantGrupo * cantOpcion * descuenta,
                         descuenta: descuenta,
                         des: o.des || o.descripcion || '',
@@ -256,10 +257,11 @@ class ItemAnalyzer {
     }
 
     /**
-     * Verifica si un subitem tiene referencias de stock
+     * Verifica si un subitem tiene un vinculo de stock: porcion, producto, subreceta
+     * o plato de carta (iditem_ref, opcion de combo).
      */
-    static _tieneStock(subitem) {
-        return subitem.idporcion || subitem.idproducto || subitem.idsubreceta;
+    static tieneVinculo(s) {
+        return !!(s && (s.idporcion || s.idproducto || s.idsubreceta || s.iditem_ref));
     }
 
     /**
@@ -299,6 +301,7 @@ class ItemAnalyzer {
             idporcion: subitem.idporcion || 0,
             idproducto: subitem.idproducto || 0,
             idsubreceta: subitem.idsubreceta || 0,
+            iditem_ref: subitem.iditem_ref || 0,
             cantidad_selected: cantidadFinal,
             descuenta: descuenta,
             des: subitem.des || subitem.descripcion || ''

@@ -9,6 +9,7 @@ const async = require('async');
 var btoa = require('btoa');
 const { collectionGroup } = require('firebase/firestore');
 const handleStock = require('../service/handle.stock.v1');
+const ComboSocket = require('../service/combo/combo.socket');
 const logger = require('../utilitarios/logger');
 const idempotencia = require('../service/idempotencia');
 const socketBot = require('./socketBot.js');
@@ -620,6 +621,8 @@ module.exports.socketsOn = function(io){ // Success Web Response
 
 				io.to(chanelConect).emit('itemModificado', item); 
 				io.to(chanelConect).emit('itemModificado-pwa', rpt); // para no modificar en web
+				// combos/platos relacionados; el monitor hace SET del stock real tambien en sedes con reservas
+				ComboSocket.emitirStockCombos(dataCliente.idsede, ComboSocket.platosDeItems([item]));
 			} else {
 				io.to(chanelConect).emit('itemModificado', item);
 				io.to(chanelConect).emit('itemModificado-pwa', item);
@@ -721,6 +724,9 @@ module.exports.socketsOn = function(io){ // Success Web Response
 					// socket.broadcast.emit('itemResetCant', item);
 					io.to(chanelConect).emit('itemResetCant', item);
 					io.to(chanelConect).emit('itemResetCant-pwa', rpt);
+					// combos/platos relacionados (pisa el 'ND' propio del combo). Con reservas el reset solo
+					// libera reservas: el stock real no cambio, no se emite.
+					ComboSocket.emitirStockCombos(dataCliente.idsede, ComboSocket.platosDeItems([item]), { soloSinReservas: true });
 				}
 			}).forEach(p => p && p.catch && p.catch(error =>
 				logger.error({ error }, '❌ [Socket] Error procesando item en resetPedido')));

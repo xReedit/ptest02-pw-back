@@ -17,10 +17,12 @@ const idsValidos = (ids) => [...new Set((ids || []).map(Number).filter(n => Numb
 
 // Mismos filtros de carta/categoria/seccion que porcedure_pwa_pedido_carta: una fila que la app no cargo
 // hace que findItemCarta devuelva undefined y el handler de las apps Angular lance (RxJS 6 desuscribe).
+// visible_cliente = filtros de la rama xiscliente=1 del mismo SP (la app cliente comparte la sala).
 // ponytail: cantidad emitida = stock real; en sedes con reservas no resta reservas abiertas. Restar si molesta.
 const SQL_FILAS = `
     SELECT cl.idcarta_lista, cl.iditem, c.idorg,
-           COALESCE(fn_stock_combo(cl.iditem, cl.idcarta), fn_stock_plato(cl.iditem, cl.idcarta)) AS cantidad
+           COALESCE(fn_stock_combo(cl.iditem, cl.idcarta), fn_stock_plato(cl.iditem, cl.idcarta)) AS cantidad,
+           (cat.visible_cliente = 1 AND cl.is_visible_cliente = 0 AND s.is_visible_cliente = 0) AS visible_cliente
     FROM (
         SELECT iditem FROM item_ingrediente
         WHERE iditem_ref IN (:platos) AND viene_de = '4' AND estado = 0
@@ -38,12 +40,16 @@ class ComboSocket {
     /**
      * @param {number} idsede
      * @param {number[]} iditemsPlatos - ítems cuyo stock cambió; si alguno es combo, se suman sus partes plato
+     * @param {{soloSinReservas?: boolean}} opciones - soloSinReservas: no emitir si la sede usa reservas
+     *   (ahí agregar/resetear solo mueve reservas; el stock real cambia al confirmar, que emite aparte)
      * @returns {Promise<number>} cantidad de emisiones
      */
-    static async emitirStockCombos(idsede, iditemsPlatos) {
+    static async emitirStockCombos(idsede, iditemsPlatos, { soloSinReservas = false } = {}) {
         try {
             const ids = idsValidos(iditemsPlatos);
             if (!ids.length) return 0;
+            // require tardio: el indice de stock-reserva arrastra repositorios que no hacen falta al cargar
+            if (soloSinReservas && await require('../stock-reserva').sedeUsaReservas(idsede)) return 0;
 
             // partes fijas tipo plato de los ítems recibidos (un combo vendido mueve sus platos)
             const partes = await select(
@@ -60,9 +66,12 @@ class ComboSocket {
                 const room = 'room' + f.idorg + idsede;
                 socketManager.emitToRoom(room, 'itemModificado',
                     { idcarta_lista: f.idcarta_lista, iditem: f.iditem, cantidad, isporcion: 'SP' });
+                n++;
+                // fila oculta al cliente: la app cliente no la tiene y su listener moriria
+                if (Number(f.visible_cliente) !== 1) continue;
                 socketManager.emitToRoom(room, 'itemModificado-pwa',
                     { item: { idcarta_lista: f.idcarta_lista, iditem: f.iditem, cantidad } });
-                n += 2;
+                n++;
             }
             return n;
         } catch (error) {
@@ -75,7 +84,7 @@ class ComboSocket {
     static platosDeItems(items) {
         const ids = [];
         for (const item of items || []) {
-            if (!item) continue;
+            if (!item || item.isalmacen == 1) continue; // almacen: iditem es un idproducto
             ids.push(item.iditem == item.idcarta_lista && item.iditem2 ? item.iditem2 : item.iditem);
             try {
                 const view = typeof item.subitems_view === 'string' ? JSON.parse(item.subitems_view) : item.subitems_view;

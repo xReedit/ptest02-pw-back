@@ -84,6 +84,13 @@ class RecetaService {
             return PlatoExpander.expandirPlato({ iditemRef, idcarta, cantidad });
         };
 
+        // Partes fijas tipo plato (combo): se consultan antes para marcar la receta propia del combo
+        const platos = ctx.platos || await this.obtenerPlatosReceta(itemInfo);
+        // recetaCombo: porción/producto de la receta propia de un combo SP; _getStockDisponiblePrincipal
+        // la cuenta en el stock del combo (como fn_stock_combo) y la distingue de las opciones. Sin partes
+        // plato no se agrega: componentes de siempre.
+        const marcaReceta = platos.length ? { recetaCombo: true } : {};
+
         // 1. Si es SP → expandir receta
         if (itemInfo.isSP) {
             const iditem = itemInfo.iditem;
@@ -99,7 +106,8 @@ class RecetaService {
                         id: ing.idporcion,
                         cantidad: cantidadIng,
                         cantidadReceta: cantidadReceta, // Para calcular stock disponible
-                        descripcion: ing.porcion_descripcion || ''
+                        descripcion: ing.porcion_descripcion || '',
+                        ...marcaReceta
                     });
                 }
 
@@ -109,7 +117,8 @@ class RecetaService {
                         id: ing.idproducto_stock,
                         cantidad: cantidadIng,
                         cantidadReceta: cantidadReceta,
-                        descripcion: ''
+                        descripcion: '',
+                        ...marcaReceta
                     });
                 }
             }
@@ -215,7 +224,6 @@ class RecetaService {
 
         // 5. Partes fijas tipo plato (combo): se abren SIEMPRE, sea el combo SP, ND o numérico.
         // Van al final para no cambiar el componente principal de stock de los combos numéricos.
-        const platos = ctx.platos || await this.obtenerPlatosReceta(itemInfo);
         for (const parte of platos) {
             const comps = await abrirPlato(parte.iditem_ref, itemInfo.cantidad * parte.cantidad);
             // cantidadReceta por unidad del combo (stock vendible = disponible / cantidadReceta).

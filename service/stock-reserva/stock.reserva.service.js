@@ -110,7 +110,8 @@ class StockReservaService {
 
             // Obtener stock disponible del componente principal
             // Solo devolver "ND" si el item es realmente ND (no tiene cantidad numérica)
-            const stockDisponible = itemInfo.isND 
+            // Combo ND con partes fijas plato (spec 5.3): muestra el stock de sus partes, no 'ND'
+            const stockDisponible = itemInfo.isND && !componentes.some(c => c.parteFija)
                 ? 'ND' 
                 : await this._getStockDisponiblePrincipal(componentes, idsede);
 
@@ -164,7 +165,8 @@ class StockReservaService {
 
             // Obtener stock disponible del componente principal
             // Solo devolver "ND" si el item es realmente ND (no tiene cantidad numérica)
-            const stockDisponible = itemInfo.isND 
+            // Combo ND con partes fijas plato (spec 5.3): muestra el stock de sus partes, no 'ND'
+            const stockDisponible = itemInfo.isND && !componentes.some(c => c.parteFija)
                 ? 'ND' 
                 : await this._getStockDisponiblePrincipal(componentes, idsede);
 
@@ -271,7 +273,8 @@ class StockReservaService {
 
             // Obtener stock disponible del componente principal
             // Solo devolver "ND" si el item es realmente ND (no tiene cantidad numérica)
-            const stockDisponible = itemInfo.isND 
+            // Combo ND con partes fijas plato (spec 5.3): muestra el stock de sus partes, no 'ND'
+            const stockDisponible = itemInfo.isND && !componentes.some(c => c.parteFija)
                 ? 'ND' 
                 : await this._getStockDisponiblePrincipal(componentes, idsede);
 
@@ -423,11 +426,22 @@ class StockReservaService {
             return null;
         }
 
-        // Combos (spec 5.3): las opciones plato no mandan el stock del combo. Las partes fijas plato
-        // sí, salvo que el combo tenga su propio número en carta. Items sin plato: lista intacta.
-        const propios = componentes.filter(c => !c.plato);
+        // Combos (spec 5.3, como fn_stock_combo): el menor de (stock / cantidad en receta) de TODAS las partes
+        // fijas, de la receta propia si el combo es SP y del número propio del combo en carta si es numérico.
+        // Las opciones (plato o no) no lo bajan. Items sin partes fijas: lógica de siempre.
         const fijas = componentes.filter(c => c.parteFija);
-        const lista = fijas.length && !propios.some(c => c.tipo === 'carta_lista') ? fijas : propios;
+        if (fijas.length) {
+            const limites = [...fijas, ...componentes.filter(c => c.recetaCombo || (c.tipo === 'carta_lista' && !c.plato))];
+            let minimo = null;
+            for (const c of limites) {
+                const stock = await ReservaRepository.getStockDisponible(c.tipo, c.id, idsede, c.cantidadReceta || 1);
+                const v = Number(stock.stockVendible);
+                if (Number.isFinite(v)) minimo = minimo === null ? v : Math.min(minimo, v);
+            }
+            logger.debug({ partes: limites.length, stockVendible: minimo }, '📊 [StockReserva] Stock vendible del combo (min partes)');
+            return minimo;
+        }
+        const lista = componentes.filter(c => !c.plato);
 
         // PRIMERO: Buscar carta_lista (items con cantidad numérica)
         // Cuando el item tiene carta_lista, ese es el stock principal a mostrar

@@ -13,6 +13,7 @@ const QueryServiceV1 = require('../service/query.service.v1');
 const tokenClienteService = require('../service/token.cliente');
 const reglaImpresoraArea = require('../service/regla-impresora-area.service');
 const { serializarPedido } = require('../utilitarios/jsonPedido');
+const ComboSocket = require('../service/combo/combo.socket');
 
 let mysql_clean = function (string) {
         return sequelize.getQueryInterface().escape(string);
@@ -1948,6 +1949,9 @@ async function processAndEmitItem(item, chanelConect, io, idsede, notificar = tr
             if ( notificar ) {
                 io.to(chanelConect).emit('itemModificado-pwa', rpt);
                 io.to(chanelConect).emit('itemModificado', item); 
+                // combos que usan este plato (o los platos de este combo): DESPUES de la emision propia,
+                // para que el stock calculado pise el 'ND' de la fila propia del combo. Sin await.
+                ComboSocket.emitirStockCombos(idsede, ComboSocket.platosDeItems([item]));
             }
         } else {
             if ( notificar ) {                	

@@ -19,6 +19,8 @@ const { registrarMovimientoProducto } = require('./producto.movements.service');
 
 // Combos: plato de carta como parte fija u opcion (spec combos 5.2)
 const PlatoDirecto = require('./combo/plato.directo');
+const ComboSocket = require('./combo/combo.socket');
+const ItemAnalyzer = require('./stock-reserva/item.analyzer');
 
 // Ya NO hay toggle global. La verificación es SOLO por sede (campo use_reservas_stock en tabla sede)
 // sedeUsaReservas(idsede) consulta la BD (con caché) para determinar si la sede usa reservas
@@ -682,7 +684,10 @@ const confirmarStockPedido = async (pBody, idsede, metadata = {}) => {
             return { success: true, skipped: true, reason: 'Sede no usa reservas' };
         }
 
-        return await StockReservaService.confirmarPedido(pBody, idsede, metadata);
+        const resultado = await StockReservaService.confirmarPedido(pBody, idsede, metadata);
+        // stock real ya descontado: avisar combos/platos del pedido, sin await (no frena la confirmacion)
+        ComboSocket.emitirStockCombos(idsede, ComboSocket.platosDeItems(ItemAnalyzer.extraerItemsDelPedido(pBody)));
+        return resultado;
     } catch (error) {
         logger.error({
             error: error.message,

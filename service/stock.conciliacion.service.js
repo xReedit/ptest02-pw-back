@@ -30,6 +30,7 @@ const logger = require('../utilitarios/logger');
 const errorManager = require('./error.manager');
 const StockPorcionService = require('./stock.porcion.service');
 const { registrarMovimientoProducto } = require('./producto.movements.service');
+const PlatoExpander = require('./combo/plato.expander');
 
 const CONFIG = {
     QUIET_MINUTOS_CIERRE: 3,   // tras el cierre de caja la venta ya paro: guard corto para conciliar YA
@@ -150,6 +151,46 @@ async function expandirRecetas(iditems, transaction) {
     return porItem;
 }
 
+/**
+ * Partes plato de las recetas (item_ingrediente viene_de='4', combos spec 5.2/5.7).
+ * Se abren SIEMPRE, sea el combo SP, ND o numerico. Devuelve { [iditem]: [{iditem_ref, cantidad}] }
+ */
+async function partesPlatoDe(iditems, transaction) {
+    if (!iditems.length) return {};
+    const rows = await sequelize.query(`
+        SELECT iditem, iditem_ref, cantidad FROM item_ingrediente
+        WHERE iditem IN (:ids) AND viene_de = '4' AND estado = 0 AND iditem_ref > 0
+    `, { replacements: { ids: iditems }, type: QueryTypes.SELECT, transaction });
+    const map = {};
+    rows.forEach(r => (map[r.iditem] = map[r.iditem] || []).push(r));
+    return map;
+}
+
+/**
+ * Abre los platos de carta usados como parte o como opcion de un combo, con la misma regla que la venta
+ * (PlatoExpander). Solo cuentan porcion/producto: el conteo del plato (componente carta_lista,
+ * plato numerico) no es parte de esta conciliacion, igual que el de cualquier plato numerico.
+ * @param {Array<{iditemRef:number, idcarta_lista:*, cant:number}>} pendientes
+ */
+async function acumularPlatos(pendientes, porciones, productos, transaction) {
+    const idcartas = new Map();
+    const porPlato = new Map(); // componentes por 1 unidad del plato, por (plato, carta)
+    for (const p of pendientes) {
+        if (!idcartas.has(p.idcarta_lista)) {
+            idcartas.set(p.idcarta_lista, await PlatoExpander.obtenerIdcarta(p.idcarta_lista, transaction));
+        }
+        const idcarta = idcartas.get(p.idcarta_lista);
+        const key = `${p.iditemRef}|${idcarta}`;
+        if (!porPlato.has(key)) {
+            porPlato.set(key, await PlatoExpander.expandirPlato({ iditemRef: p.iditemRef, idcarta, cantidad: 1 }, transaction));
+        }
+        for (const c of porPlato.get(key)) {
+            if (c.tipo === 'porcion') acumular(porciones, c.id, p.cant * num(c.cantidad));
+            else if (c.tipo === 'producto') acumular(productos, c.id, p.cant * num(c.cantidad));
+        }
+    }
+}
+
 /** Ingredientes de subrecetas usadas como subitem: { [idsubreceta]: [{idporcion, idproducto_stock, cantidad}] } */
 async function expandirSubrecetas(ids, transaction) {
     if (!ids.length) return {};
@@ -197,9 +238,11 @@ async function calcularEsperado(idsede, desdeIdPedido, hastaIdPedido, transactio
         .filter(d => d.procede_tabla === 2 || spPorCarta.has(d.iditem))
         .map(d => d.iditem))];
     const recetas = await expandirRecetas(itemsSP, transaction);
+    const partesPlato = await partesPlatoDe(todosIditems, transaction);
 
     // Primera pasada: acumular directo + juntar subrecetas de subitems
     const subitemsPendientes = []; // {idsubreceta, cant}
+    const platosPendientes = [];   // {iditemRef, idcarta_lista, cant}
     for (const d of detalles) {
         const cant = num(d.cantidad_r);
         if (cant <= 0) continue;
@@ -214,6 +257,13 @@ async function calcularEsperado(idsede, desdeIdPedido, hastaIdPedido, transactio
             for (const ing of (recetas[d.iditem] || [])) {
                 if (ing.idporcion > 0) acumular(porciones, ing.idporcion, cant * num(ing.cantidad));
                 if (ing.idproducto_stock > 0) acumular(productos, ing.idproducto_stock, cant * num(ing.cantidad));
+            }
+        }
+
+        // Partes plato del combo (viene_de='4'): se abren siempre, aunque el combo no sea SP
+        if (d.procede_tabla !== 0) {
+            for (const parte of (partesPlato[d.iditem] || [])) {
+                platosPendientes.push({ iditemRef: parte.iditem_ref, idcarta_lista: d.idcarta_lista, cant: cant * num(parte.cantidad) });
             }
         }
 
@@ -233,6 +283,7 @@ async function calcularEsperado(idsede, desdeIdPedido, hastaIdPedido, transactio
                             if (s.idporcion > 0) acumular(porciones, s.idporcion, q);
                             if (s.idproducto > 0) acumular(productos, s.idproducto, q);
                             if (s.idsubreceta > 0) subitemsPendientes.push({ idsubreceta: s.idsubreceta, cant: q });
+                            if (s.iditem_ref > 0) platosPendientes.push({ iditemRef: s.iditem_ref, idcarta_lista: d.idcarta_lista, cant: q });
                         }
                     }
                 }
@@ -251,6 +302,10 @@ async function calcularEsperado(idsede, desdeIdPedido, hastaIdPedido, transactio
             if (ing.idproducto_stock > 0) acumular(productos, ing.idproducto_stock, s.cant * num(ing.cantidad));
         }
     }
+
+
+    // Tercera pasada: platos de carta dentro de combos (partes fijas y opciones)
+    await acumularPlatos(platosPendientes, porciones, productos, transaction);
 
     return { porciones, productos, errores };
 }

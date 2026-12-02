@@ -19,8 +19,31 @@ const { registrarMovimientoProducto } = require('./producto.movements.service');
 
 // Combos: plato de carta como parte fija u opcion (spec combos 5.2)
 const PlatoDirecto = require('./combo/plato.directo');
+const PlatoExpander = require('./combo/plato.expander');
 const ComboSocket = require('./combo/combo.socket');
 const ItemAnalyzer = require('./stock-reserva/item.analyzer');
+
+const vacio = (v) => v === undefined || v === null || v === '';
+
+/**
+ * iditem real de un ítem que llegó con iditem = idcarta_lista y sin iditem2 propio (combos BUG-E1:
+ * el "+"/"-" de una línea con opciones del carrito de venta rápida). Sin él no se encuentra la receta
+ * ni las partes plato. Solo si el payload trae idcarta_lista, iditem == idcarta_lista, iditem2 falta o
+ * es ese mismo valor, y no es almacén (su idcarta_lista es un idproducto_stock). Nunca lanza.
+ * @returns {Promise<number|null>} null = no aplica o no se encontró (se sigue como hoy)
+ */
+const resolverIditemReal = async (item, idsede) => {
+    if (vacio(item.idcarta_lista) || vacio(item.iditem)) return null;
+    if (String(item.iditem) !== String(item.idcarta_lista)) return null;
+    if (!vacio(item.iditem2) && String(item.iditem2) !== String(item.iditem)) return null;
+    if (ItemAnalyzer.esItemAlmacen(item)) return null;
+    try {
+        return await PlatoExpander.obtenerIditemDeCartaLista(item.idcarta_lista, idsede);
+    } catch (error) {
+        logger.warn({ error: error.message, idcarta_lista: item.idcarta_lista }, '[STOCK] no se pudo resolver el iditem por idcarta_lista');
+        return null;
+    }
+};
 
 // Ya NO hay toggle global. La verificación es SOLO por sede (campo use_reservas_stock en tabla sede)
 // sedeUsaReservas(idsede) consulta la BD (con caché) para determinar si la sede usa reservas
@@ -588,6 +611,14 @@ const updateStock = async (op, item, idsede) => {
             } else {
                 return await processRegularItem(sanitizedItem, idsede);
             }
+        }
+
+        // iditem = idcarta_lista sin iditem2 (carrito VR): todos los caminos leen iditem2 cuando
+        // iditem == idcarta_lista. Tambien en el item del emisor: platosDeItems lo usa para los combos.
+        const iditemReal = await resolverIditemReal(item, idsede);
+        if (iditemReal) {
+            sanitizedItem.iditem2 = iditemReal;
+            item.iditem2 = iditemReal;
         }
 
         // ========== SISTEMA DE RESERVAS POR SEDE ==========

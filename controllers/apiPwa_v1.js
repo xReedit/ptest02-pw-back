@@ -1952,8 +1952,8 @@ async function processAndEmitItem(item, chanelConect, io, idsede, notificar = tr
                 io.to(chanelConect).emit('itemModificado', item);
                 // combos que usan este plato (o los platos de este combo): DESPUES de la emision propia,
                 // para que el stock calculado pise el 'ND' de la fila propia del combo. Sin await.
-                // Sede con reservas: aqui solo se reservo (stock real igual); emite confirmarStockPedido.
-                ComboSocket.emitirStockCombos(idsede, ComboSocket.platosDeItems([item]), { soloSinReservas: true });
+                // Sede con reservas: emite real - reservado (lo vendible cambio aunque el real no).
+                ComboSocket.emitirStockCombos(idsede, ComboSocket.platosDeItems([item]));
             }
         } else {
             if ( notificar ) {                	

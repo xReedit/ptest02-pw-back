@@ -20,6 +20,15 @@ class PlatoExpander {
         return row ? Number(row.idcarta) : null;
     }
 
+    /** iditem de una fila de carta_lista de la sede (PK); null si no existe. */
+    static async obtenerIditemDeCartaLista(idcarta_lista, idsede) {
+        const [row] = await select(
+            `SELECT cl.iditem FROM carta_lista cl JOIN carta c ON c.idcarta = cl.idcarta
+             WHERE cl.idcarta_lista = :idcarta_lista AND c.idsede = :idsede LIMIT 1`, { idcarta_lista, idsede });
+        const iditem = row ? Number(row.iditem) : 0;
+        return iditem > 0 ? iditem : null;
+    }
+
     static async obtenerPlatosReceta(iditem, tx) {
         const rows = await select(
             `SELECT iditem_ref, cantidad FROM item_ingrediente

@@ -22,6 +22,12 @@ const ReservaRepository = require('./reserva.repository');
 const ItemAnalyzer = require('./item.analyzer');
 const RecetaService = require('./receta.service');
 
+const NUMERICO = /^-?[0-9]+([.][0-9]+)?$/;
+
+/** Stock vendible negativo (más reservado que real) se informa como 0: con -1 el POS dejaba emitir otra
+ * reserva sin contarla en el carrito ("Agregar otra igual", combos BUG-R3) y quedaba colgada. */
+const noNegativo = (v) => (typeof v === 'number' && v < 0 ? 0 : v);
+
 class StockReservaService {
 
     // ==================== MÉTODO PRINCIPAL ====================
@@ -404,6 +410,25 @@ class StockReservaService {
         return result;
     }
 
+    /**
+     * Stock vendible (real - reservado) de una fila de carta sin carrito: el mismo número que reservar/liberar
+     * devuelven para ese ítem (combo = min de sus partes, spec 5.3). ComboSocket lo emite en sedes con
+     * reservas para los platos y combos relacionados (combos BUG-R1).
+     * @param {{iditem:number, idcarta_lista:(number|string), cantidadCarta:(string|null)}} fila
+     * @returns {Promise<number|null>} >= 0, o null si ningún componente lo limita
+     */
+    static async stockVendibleCarta({ iditem, idcarta_lista, cantidadCarta }, idsede) {
+        const c = String(cantidadCarta == null ? 'SP' : cantidadCarta).trim().toUpperCase();
+        const isSP = c === 'SP';
+        const isND = !isSP && !NUMERICO.test(c);
+        const itemInfo = { iditem: Number(iditem), idcarta_lista, cantidad: 1, isSP, isND, esAlmacen: false };
+        const platos = await RecetaService.obtenerPlatosReceta(itemInfo);
+        const componentes = await RecetaService.expandirAComponentes(itemInfo, [], { platos });
+        const principal = await this._getStockDisponiblePrincipal(componentes, idsede);
+        const v = principal === null || principal === undefined ? NaN : Number(principal);
+        return Number.isFinite(v) ? Math.max(0, v) : null;
+    }
+
     // ==================== MÉTODOS AUXILIARES ====================
 
     /**
@@ -512,7 +537,7 @@ class StockReservaService {
         return {
             success: true,
             operaciones,
-            cantidad: stockDisponible !== null ? stockDisponible : item.cantidad,
+            cantidad: stockDisponible !== null ? noNegativo(stockDisponible) : item.cantidad,
             listItemsPorcion: JSON.stringify(listItemsPorcion),
             listSubItems: []
         };

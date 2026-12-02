@@ -1,7 +1,7 @@
 /**
  * Combos con plato de carta, spec 5.3 "En vivo": cuando cambia el stock de un plato se emite por socket
  * el stock de los combos que lo usan (fn_stock_combo) y del plato mismo (fn_stock_plato), para que el
- * combo se vea AGOTADO en vivo. Sin `subitems` en el payload: solo cambia `cantidad` en las apps.
+ * combo se vea AGOTADO en vivo (en sedes con reservas: real - reservado). Sin `subitems` en el payload: solo cambia `cantidad` en las apps.
  * Fire-and-forget: nunca lanza; un error queda en logger.warn y la venta sigue.
  */
 const { sequelize, Sequelize } = require('../../config/database');
@@ -17,10 +17,12 @@ const idsValidos = (ids) => [...new Set((ids || []).map(Number).filter(n => Numb
 
 // Mismos filtros de carta/categoria/seccion que porcedure_pwa_pedido_carta: una fila que la app no cargo
 // hace que findItemCarta devuelva undefined y el handler de las apps Angular lance (RxJS 6 desuscribe).
-// visible_cliente = filtros de la rama xiscliente=1 del mismo SP (la app cliente comparte la sala).
-// ponytail: cantidad emitida = stock real; en sedes con reservas no resta reservas abiertas. Restar si molesta.
+// visible_cliente = filtros de la rama xiscliente=1 del mismo SP: solo esas filas van con -pwa a la sala de
+// la sede (la app cliente la comparte); las ocultas van a la sala del personal (mozo), que carga la carta completa.
+// cantidad = stock real; en sedes con reservas se reemplaza por real - reservado (stockVendibleCarta).
+// Filas: combos que usan los platos, los platos que son parte fija y los que son opcion de un combo.
 const SQL_FILAS = `
-    SELECT cl.idcarta_lista, cl.iditem, c.idorg,
+    SELECT cl.idcarta_lista, cl.iditem, c.idorg, cl.cantidad AS cantidad_carta,
            COALESCE(fn_stock_combo(cl.iditem, cl.idcarta), fn_stock_plato(cl.iditem, cl.idcarta)) AS cantidad,
            (cat.visible_cliente = 1 AND cl.is_visible_cliente = 0 AND s.is_visible_cliente = 0) AS visible_cliente
     FROM (
@@ -29,6 +31,9 @@ const SQL_FILAS = `
         UNION
         SELECT iditem_ref FROM item_ingrediente
         WHERE iditem_ref IN (:platos) AND viene_de = '4' AND estado = 0
+        UNION
+        SELECT iditem_ref FROM item_subitem
+        WHERE iditem_ref IN (:platos) AND estado = 0
     ) x
     JOIN carta_lista cl ON cl.iditem = x.iditem
     JOIN carta c ON c.idcarta = cl.idcarta
@@ -37,19 +42,26 @@ const SQL_FILAS = `
     WHERE c.idsede = :idsede AND c.estado = 0 AND cat.estado = 0 AND s.estado = 0`;
 
 class ComboSocket {
+    /** Sala del personal de la sede (sockets que no se declaran cliente: POS, app mozo). Ver sockets.js. */
+    static salaPersonal(room) {
+        return room + ':personal';
+    }
+
     /**
+     * Sedes con reservas (combos BUG-R1/R2): agregar/quitar/resetear solo mueven reservas, pero lo vendible
+     * de los platos y combos relacionados sí cambia: se emite real - reservado (el mismo número que el eco
+     * de reservar ese ítem). Sin esto otras terminales veían el combo con stock y reservaban de más.
      * @param {number} idsede
      * @param {number[]} iditemsPlatos - ítems cuyo stock cambió; si alguno es combo, se suman sus partes plato
-     * @param {{soloSinReservas?: boolean}} opciones - soloSinReservas: no emitir si la sede usa reservas
-     *   (ahí agregar/resetear solo mueve reservas; el stock real cambia al confirmar, que emite aparte)
      * @returns {Promise<number>} cantidad de emisiones
      */
-    static async emitirStockCombos(idsede, iditemsPlatos, { soloSinReservas = false } = {}) {
+    static async emitirStockCombos(idsede, iditemsPlatos) {
         try {
             const ids = idsValidos(iditemsPlatos);
             if (!ids.length) return 0;
             // require tardio: el indice de stock-reserva arrastra repositorios que no hacen falta al cargar
-            if (soloSinReservas && await require('../stock-reserva').sedeUsaReservas(idsede)) return 0;
+            const { sedeUsaReservas, StockReservaService } = require('../stock-reserva');
+            const conReservas = await sedeUsaReservas(idsede);
 
             // partes fijas tipo plato de los ítems recibidos (un combo vendido mueve sus platos)
             const partes = await select(
@@ -62,14 +74,22 @@ class ComboSocket {
             for (const f of filas) {
                 // 'ND' no se emite: las apps Angular hacen parseInt -> NaN; el cliente ya tiene ese ND del loader
                 if (!ENTERO.test(String(f.cantidad))) continue;
-                const cantidad = Number(f.cantidad);
+                const vendible = conReservas
+                    ? await StockReservaService.stockVendibleCarta(
+                        { iditem: f.iditem, idcarta_lista: f.idcarta_lista, cantidadCarta: f.cantidad_carta }, idsede)
+                        .catch(error => {
+                            logger.warn({ error: error.message, idcarta_lista: f.idcarta_lista }, '[combo] vendible con reservas: se emite el real');
+                            return null;
+                        })
+                    : null;
+                const cantidad = vendible === null || vendible === undefined ? Number(f.cantidad) : vendible;
                 const room = 'room' + f.idorg + idsede;
                 socketManager.emitToRoom(room, 'itemModificado',
                     { idcarta_lista: f.idcarta_lista, iditem: f.iditem, cantidad, isporcion: 'SP' });
                 n++;
-                // fila oculta al cliente: la app cliente no la tiene y su listener moriria
-                if (Number(f.visible_cliente) !== 1) continue;
-                socketManager.emitToRoom(room, 'itemModificado-pwa',
+                // fila oculta al cliente: la app cliente no la tiene y su listener moriria; la app mozo si (BUG-F1)
+                const salaPwa = Number(f.visible_cliente) === 1 ? room : ComboSocket.salaPersonal(room);
+                socketManager.emitToRoom(salaPwa, 'itemModificado-pwa',
                     { item: { idcarta_lista: f.idcarta_lista, iditem: f.iditem, cantidad } });
                 n++;
             }

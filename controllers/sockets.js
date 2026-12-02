@@ -398,6 +398,9 @@ module.exports.socketsOn = function(io){ // Success Web Response
 		logger.debug({ chanelConect }, 'Conectado al room');
 
 		socket.join(chanelConect);
+		// sala del personal (POS, app mozo): carga la carta completa, incluidas las filas ocultas al cliente.
+		// Ahi van los combos ocultos al cliente; a la app cliente la mataria un idcarta_lista que no tiene.
+		if (dataCliente.iscliente !== 'true') socket.join(ComboSocket.salaPersonal(chanelConect));
 
 		// app mozo: marca que sigue usando la app (filtro del push de llamado de mesa)
 		if (dataCliente.iscliente !== 'true') pushMozo.setMozoActivo(dataCliente.idusuario);
@@ -727,9 +730,9 @@ module.exports.socketsOn = function(io){ // Success Web Response
 					// con listItemPorcion las apps pasan por setCantidadItemModificadoPwa (clave "00"): sin opciones plato.
 					// sin ella REEMPLAZAN _itemInCarta.subitems por res.subitems: va completo o el combo perderia la opcion.
 					io.to(chanelConect).emit('itemResetCant-pwa', rpt.listItemPorcion != null ? ComboSocket.sinOpcionesPlato(rpt) : rpt);
-					// combos/platos relacionados (pisa el 'ND' propio del combo). Con reservas el reset solo
-					// libera reservas: el stock real no cambio, no se emite.
-					ComboSocket.emitirStockCombos(dataCliente.idsede, ComboSocket.platosDeItems([item]), { soloSinReservas: true });
+					// combos/platos relacionados (pisa el 'ND' propio del combo). Con reservas el reset libera
+					// reservas: se emite real - reservado.
+					ComboSocket.emitirStockCombos(dataCliente.idsede, ComboSocket.platosDeItems([item]));
 				}
 			}).forEach(p => p && p.catch && p.catch(error =>
 				logger.error({ error }, '❌ [Socket] Error procesando item en resetPedido')));

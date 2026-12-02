@@ -16,6 +16,24 @@ const { conStockCtx } = require('../carta.stock.ctx');
 class ReservaRepository {
 
     /**
+     * Fila VENTA en porcion_historial / producto_historial por lo que confirmar descontó, igual que el
+     * flujo directo (handle.stock.v1). Sin ella la conciliación (stock.conciliacion.service, AJUSTE CIERRE)
+     * veía "esperado" sin "registrado" y descontaba otra vez cada venta confirmada (BUG-R4, E2E-2 combos).
+     * carta_lista no pasa por aquí: su historial lo escribe el trigger. Nunca lanza (no rompe la venta).
+     */
+    static async _registrarVentaHistorial(tipo, id, cantidad, stockNuevo, idsede, transaction, metadata = {}) {
+        const { idpedido, idusuario, iditem } = metadata;
+        // require en uso: stock.porcion.service lee Sequelize.Transaction al cargar (rompe suites con BD simulada)
+        if (tipo === 'porcion') {
+            await require('../stock.porcion.service').registrarHistorialPorcion(
+                id, cantidad, stockNuevo, 'VENTA', { idsede, idusuario, idpedido, iditem }, transaction);
+        } else if (tipo === 'producto' || tipo === 'producto_almacen') {
+            await require('../producto.movements.service').registrarMovimientoProducto(
+                { idproductoStock: id, cantidad: -cantidad, tipoMovimiento: 'VENTA', idsede, idusuario, idpedido }, transaction);
+        }
+    }
+
+    /**
      * Obtener configuración de columnas para un tipo
      */
     static getConfig(tipo) {
@@ -152,7 +170,7 @@ class ReservaRepository {
                 transaction
             });
 
-            // Solo carta_lista tiene trigger de historial; los demas tipos no lo necesitan
+            // carta_lista: historial por trigger (con contexto). porcion/producto: fila VENTA abajo (paso 4)
             const [, updMeta] = tipo === 'carta_lista'
                 ? await conStockCtx(
                     { tipo: 'VENTA', idpedido: metadata.idpedido, idusuario: metadata.idusuario },
@@ -193,6 +211,12 @@ class ReservaRepository {
                 type: QueryTypes.SELECT,
                 transaction
             });
+
+            // 4. Historial VENTA (porcion/producto) si la fila de stock existe: aunque GREATEST(0, ...) no haya
+            //    cambiado nada (stock ya en 0), la venta ocurrio; asi la conciliacion no la cobra otra vez.
+            if (stockResult) {
+                await this._registrarVentaHistorial(tipo, id, cantidad, stockResult.stock, idsede, transaction, metadata);
+            }
 
             return { success: true, stockNuevo: stockResult?.stock || 0 };
         } catch (error) {

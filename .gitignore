@@ -25,6 +25,9 @@ find-sql-injection.js
 # Logs
 logs/*.log
 
+# Interruptor que apaga el service worker del POS (service/sw.version.job.js)
+sw-apagado
+
 serviceAccountKey.json
 
 .superpowers/

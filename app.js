@@ -186,6 +186,9 @@ require('./service/pedido.por.confirmar.job').iniciarJob();
 // Logistica: resumen del dia por WhatsApp (cada hora le avisa al POS). Apagado sin LOGISTICA_RESUMEN_URL
 require('./service/logistica.resumen.job').iniciarJob();
 
+// Service worker del POS: sella sw-version.txt cuando cambia un estatico. Apagado sin SW_VERSION_RAIZ
+require('./service/sw.version.job').iniciarJob();
+
 // Los recordatorios de confirmación se movieron al chatbot (repo chatbot-go,
 // internal/nudge) y se encienden desde el switch de su dashboard. Vivían aquí
 // como controllers/recordatorioPedido.js, pero solo perseguían filas de
